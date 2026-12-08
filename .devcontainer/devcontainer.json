@@ -1,0 +1,21 @@
+{
+  "name": "InvoicePilot",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {
+      "dockerDashComposeVersion": "latest"
+    }
+  },
+  "postCreateCommand": "bash .devcontainer/start-compose.sh",
+  "forwardPorts": [8080, 8000],
+  "portsAttributes": {
+    "8080": {
+      "label": "InvoicePilot frontend",
+      "onAutoForward": "openBrowser"
+    },
+    "8000": {
+      "label": "InvoicePilot API",
+      "onAutoForward": "notify"
+    }
+  }
+}

@@ -43,6 +43,14 @@ uploaded files between container restarts. Stop the services with
 `docker compose down`; use `docker compose down -v` only when you intend to
 delete that local data.
 
+## GitHub Codespaces
+
+Open this repository on GitHub, select **Code** > **Codespaces** > **Create
+codespace on main**, and wait for the Docker images to build. Codespaces starts
+the app automatically; open the forwarded **InvoicePilot frontend** port. The
+API docs are available on the forwarded port 8000 at `/docs`. If needed, start
+the containers from the Codespaces terminal with `docker compose up --build -d`.
+
 ## Google Cloud Run demo deployment
 
 The app currently uses SQLite and local file storage. Cloud Run's filesystem is
@@ -91,23 +99,23 @@ gcloud run deploy invoicepilot-api `
   --allow-unauthenticated `
   --port 8080 `
   --max 1 `
-  --set-env-vars "APP_ENV=production,DATABASE_URL=sqlite:////tmp/invoicepilot.db,ALLOWED_ORIGINS=http://localhost:8080" `
+  --set-env-vars "APP_ENV=production,DATABASE_URL=sqlite:////tmp/invoicepilot.db" `
   --set-secrets "JWT_SECRET=invoicepilot-jwt:latest"
 ```
 
-Build and deploy the frontend using the API URL returned by the backend deploy:
+Build and deploy the frontend using the API URL returned by the backend deploy.
+The frontend Nginx container proxies API requests to the backend:
 
 ```powershell
 $API_URL = gcloud run services describe invoicepilot-api --region $REGION --format "value(status.url)"
-docker build --build-arg "VITE_API_BASE_URL=$API_URL" -t "$REGISTRY/frontend:latest" .\frontend
+docker build -t "$REGISTRY/frontend:latest" .\frontend
 docker push "$REGISTRY/frontend:latest"
 gcloud run deploy invoicepilot-frontend `
   --image "$REGISTRY/frontend:latest" `
   --region $REGION `
   --allow-unauthenticated `
-  --port 8080
-$FRONTEND_URL = gcloud run services describe invoicepilot-frontend --region $REGION --format "value(status.url)"
-gcloud run services update invoicepilot-api --region $REGION --update-env-vars "ALLOWED_ORIGINS=$FRONTEND_URL"
+  --port 8080 `
+  --set-env-vars "API_UPSTREAM=$API_URL"
 ```
 
 The project ID, Google Cloud authentication, billing, and Secret Manager setup
