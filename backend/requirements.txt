@@ -1,0 +1,15 @@
+fastapi
+uvicorn[standard]
+python-multipart
+python-dotenv
+sqlalchemy
+PyJWT
+pymupdf
+google-genai
+groq
+pypdf
+pdfplumber
+pillow
+openpyxl
+reportlab
+pytesseract
