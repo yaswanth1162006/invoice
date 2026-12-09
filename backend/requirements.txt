@@ -4,6 +4,7 @@ python-multipart
 python-dotenv
 sqlalchemy
 PyJWT
+httpx
 pymupdf
 google-genai
 groq

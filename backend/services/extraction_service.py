@@ -178,25 +178,28 @@ def _heuristic_parse_ocr_text(ocr_text: str) -> dict[str, Any]:
     subtotal = _parse_money(
         ocr_text,
         [
-            r"\b(?:sub\s*total|subtotal|taxable\s*(?:value|amount))\b\s*[:₹$INR-]*\s*([0-9,]+\.\d{1,2}|[0-9,]+)",
+            r"(?im)^[ \t]*(?:sub\s*total|subtotal|taxable[ \t]*(?:value|amount))[ \t]*(?:(?:[:=][ \t]*(?:₹|[$€£]|INR|USD|EUR)?)|(?:₹|[$€£]|INR|USD|EUR))[ \t]*([0-9][0-9,]*(?:\.\d{1,2})?)[ \t]*$",
+            r"(?im)^[ \t]*(?:sub\s*total|subtotal|taxable[ \t]*(?:value|amount))[ \t]*\r?\n[ \t]*(?:(?:[:=][ \t]*(?:₹|[$€£]|INR|USD|EUR)?)|(?:₹|[$€£]|INR|USD|EUR))[ \t]*([0-9][0-9,]*(?:\.\d{1,2})?)[ \t]*$",
         ],
     )
     gst_amount = _parse_money(
         ocr_text,
         [
-            r"\b(?:igst|cgst\+sgst|gst(?!in)(?:\s*@?\s*\d+(?:\.\d+)?%?)?|tax\s*amount)\s*[:₹$INR-]+\s*([0-9,]+\.\d{1,2}|[0-9,]+)",
+            r"(?im)^[ \t]*(?:igst|cgst\+sgst|gst(?!in)(?:[ \t]*@?[ \t]*\d+(?:\.\d+)?%?)?|tax(?:[ \t]*amount)?)[ \t]*(?:(?:[:=][ \t]*(?:₹|[$€£]|INR|USD|EUR)?)|(?:₹|[$€£]|INR|USD|EUR))[ \t]*([0-9][0-9,]*(?:\.\d{1,2})?)[ \t]*$",
+            r"(?im)^[ \t]*(?:igst|cgst\+sgst|gst(?!in)(?:[ \t]*@?[ \t]*\d+(?:\.\d+)?%?)?|tax(?:[ \t]*amount)?)[ \t]*\r?\n[ \t]*(?:(?:[:=][ \t]*(?:₹|[$€£]|INR|USD|EUR)?)|(?:₹|[$€£]|INR|USD|EUR))[ \t]*([0-9][0-9,]*(?:\.\d{1,2})?)[ \t]*$",
         ],
     )
     discount = _parse_money(
         ocr_text,
         [
-            r"\b(?:discount|less\s*discount)\b\s*[:₹$INR-]+\s*([0-9,]+\.\d{1,2}|[0-9,]+)",
+            r"(?im)^[ \t]*(?:discount|less[ \t]*discount)[ \t]*(?:(?:[:=][ \t]*(?:₹|[$€£]|INR|USD|EUR)?)|(?:₹|[$€£]|INR|USD|EUR))[ \t]*([0-9][0-9,]*(?:\.\d{1,2})?)[ \t]*$",
         ],
     )
     total_amount = _parse_money(
         ocr_text,
         [
-            r"\b(?:grand\s*total|total\s*(?:payable|amount)|net\s*payable|amount\s*paid|total)\b\s*[:₹$INR-]+\s*([0-9,]+\.\d{1,2}|[0-9,]+)",
+            r"(?im)^[ \t]*(?:grand[ \t]*total|total[ \t]*(?:payable|amount|due)?|net[ \t]*payable|amount[ \t]*paid)[ \t]*(?:(?:[:=][ \t]*(?:₹|[$€£]|INR|USD|EUR)?)|(?:₹|[$€£]|INR|USD|EUR))[ \t]*([0-9][0-9,]*(?:\.\d{1,2})?)[ \t]*$",
+            r"(?im)^[ \t]*(?:grand[ \t]*total|total[ \t]*(?:payable|amount|due)?|net[ \t]*payable|amount[ \t]*paid)[ \t]*\r?\n[ \t]*(?:(?:[:=][ \t]*(?:₹|[$€£]|INR|USD|EUR)?)|(?:₹|[$€£]|INR|USD|EUR))[ \t]*([0-9][0-9,]*(?:\.\d{1,2})?)[ \t]*$",
         ],
     )
 
@@ -306,6 +309,7 @@ def extract_and_build_invoice(
     """Run OCR + AI extraction + categorization + Python Decimal validation on a receipt/invoice."""
     ocr_result = extract_document_text(file_bytes, mime_type)
     ocr_text = ocr_result.get("text") or ""
+    text_pdf = mime_type == "application/pdf" and bool(ocr_text.strip())
 
     providers_status = get_providers_status()
     configured_map = {p["name"]: p["configured"] for p in providers_status["providers"]}
@@ -316,7 +320,7 @@ def extract_and_build_invoice(
     ).strip().lower()
 
     extracted: dict[str, Any] | None = None
-    extraction_source = "ocr-heuristic"
+    extraction_source = "pdf-text" if text_pdf else "ocr-heuristic"
     ai_warning: str | None = None
 
     prompt = EXTRACTION_PROMPT_TEMPLATE.format(
@@ -324,7 +328,7 @@ def extract_and_build_invoice(
         ocr_text=ocr_text[:8000] if ocr_text else "(No embedded OCR text extracted; inspect attached document directly.)",
     )
 
-    if (chosen_provider == "gemini" or (not configured_map.get(chosen_provider) and configured_map.get("gemini")) or (chosen_provider == "groq" and not ocr_text and configured_map.get("gemini"))) and configured_map.get("gemini"):
+    if not text_pdf and (chosen_provider == "gemini" or (not configured_map.get(chosen_provider) and configured_map.get("gemini")) or (chosen_provider == "groq" and not ocr_text and configured_map.get("gemini"))) and configured_map.get("gemini"):
         try:
             ai_res = generate_ai_from_document(
                 prompt=prompt,
@@ -339,7 +343,7 @@ def extract_and_build_invoice(
         except AIServiceError as exc:
             ai_warning = exc.message
             logger.warning("Gemini extraction failed: %s", exc.message)
-    elif chosen_provider == "groq" and configured_map.get("groq") and ocr_text:
+    elif not text_pdf and chosen_provider == "groq" and configured_map.get("groq") and ocr_text:
         try:
             ai_res = generate_ai_response(
                 prompt=prompt,

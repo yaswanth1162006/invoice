@@ -53,6 +53,60 @@ class Phase2ExtractionTests(unittest.TestCase):
         self.assertEqual(extracted["invoiceDate"], "2016-01-25")
         self.assertEqual(extracted["dueDate"], "2016-01-31")
 
+    def test_heuristic_parser_uses_final_subtotal_not_table_quantity(self) -> None:
+        extracted = _heuristic_parse_ocr_text(
+            "Invoice Number\nINV-3337\n"
+            "Hrs/Qty\nService\nRate/Price\nAdjust\nSub Total\n"
+            "1.00\nWeb Design\n$85.00\n0.00%\n$85.00\n"
+            "Sub Total\n$85.00\n"
+            "Tax\n$8.50\n"
+            "Total\n$93.50"
+        )
+
+        self.assertEqual(extracted["subtotal"], 85.0)
+        self.assertEqual(extracted["gstAmount"], 8.5)
+        self.assertEqual(extracted["totalAmount"], 93.5)
+
+    def test_text_pdf_uses_document_values_instead_of_ai_generated_values(self) -> None:
+        pdf_bytes = _make_sample_pdf_bytes(
+            [
+                "DEMO - Sliced Invoices",
+                "Invoice Number: INV-3337",
+                "Invoice Date: January 25, 2016",
+                "Sub Total: $85.00",
+                "Tax: $8.50",
+                "Total: $93.50",
+            ]
+        )
+        ai_response = {
+            "provider": "gemini",
+            "model": "gemini-2.5-flash",
+            "response": '{"vendorName":"Invented Vendor","subtotal":1,"gstAmount":0,"totalAmount":1}',
+        }
+        with (
+            patch(
+                "services.extraction_service.get_providers_status",
+                return_value={"providers": [{"name": "gemini", "configured": True}]},
+            ),
+            patch("services.extraction_service.generate_ai_from_document", return_value=ai_response) as ai_call,
+        ):
+            from services.extraction_service import extract_and_build_invoice
+
+            invoice = extract_and_build_invoice(
+                file_bytes=pdf_bytes,
+                file_name="invoice.pdf",
+                mime_type="application/pdf",
+                existing_invoices=[],
+                user_settings={"preferredAiProvider": "gemini"},
+            )
+
+        ai_call.assert_not_called()
+        self.assertEqual(invoice["vendorName"], "DEMO - Sliced Invoices")
+        self.assertEqual(invoice["subtotal"], 85.0)
+        self.assertEqual(invoice["gstAmount"], 8.5)
+        self.assertEqual(invoice["totalAmount"], 93.5)
+        self.assertEqual(invoice["extractionSource"], "pdf-text")
+
     def _headers(self) -> dict[str, str]:
         res = self.client.post(
             "/api/auth/signup",
